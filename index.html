@@ -3,17 +3,31 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Infinite Minesweeper</title>
+<title>Infinite Minesweeper — Evan Koza</title>
+<meta name="description" content="An endless, chunk-generated minesweeper you can pan forever. Drag to explore, clear a chunk to light it up. A compile-style toy by Evan Koza." />
+<link rel="canonical" href="https://evankoza.com/experiments/minesweeper.html" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Evan Koza" />
+<meta property="og:title" content="Infinite Minesweeper — Evan Koza" />
+<meta property="og:description" content="An endless, chunk-generated minesweeper you can pan forever. Drag, clear, and light up the void." />
+<meta property="og:url" content="https://evankoza.com/experiments/minesweeper.html" />
+<meta property="og:image" content="https://evankoza.com/assets/thumbnail.png" />
+<meta name="twitter:card" content="summary_large_image" />
 <style>
   :root{
-    --bg:#0d1117; --hidden:#2d333b; --hidden-hi:#3a414b;
-    --revealed:#12161c; --line:#6e7681; --line-soft:#21262d; --txt:#c9d1d9;
-    --accent:#f2b04a; --cleared:#12351f;
-    --n1:#4aa3ff;--n2:#4caf50;--n3:#ff5c5c;--n4:#b388ff;--n5:#ff9800;--n6:#26c6da;--n7:#e6e6e6;--n8:#9aa0a6;
+    /* warm paper palette — matches the homepage / make-your-own light pages */
+    --bg:#E4E0D6; --panel:#F4F2EB;
+    --hidden:#D8D2C4; --hidden-hi:#E7E2D6; --hidden-lo:#C1B8A5;
+    --revealed:#F4F2EB; --line:rgba(28,27,24,.28); --line-soft:rgba(28,27,24,.10); --txt:#1c1b18;
+    --accent:#C95000; --accent-bright:#F2622E;
+    --cleared:#F1E4D8; --mine-bg:#F0CFC5; --mine-fg:#B02A15;
+    --ink-muted:rgba(28,27,24,.58); --ink-faint:rgba(28,27,24,.40); --paper-line:rgba(28,27,24,.14);
+    --mono:ui-monospace,Menlo,Consolas,"SFMono-Regular","Liberation Mono",monospace;
+    --n1:#2f6fd0;--n2:#2e8b45;--n3:#C95000;--n4:#7a45c7;--n5:#c07a1e;--n6:#1b8f9c;--n7:#1c1b18;--n8:#6f685c;
   }
   *{box-sizing:border-box;}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);
-    font-family:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+    font-family:var(--mono);
     -webkit-user-select:none;user-select:none;overflow:hidden;}
   #boardWrap{height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden;}
   #board{position:relative;display:grid;background:var(--line-soft);
@@ -23,21 +37,61 @@
     font-size:16px;font-weight:700;position:relative;overflow:hidden;}
   .cell.hidden{background:var(--hidden);
     border-top:1px solid var(--hidden-hi);border-left:1px solid var(--hidden-hi);
-    border-right:1px solid #1c2027;border-bottom:1px solid #1c2027;cursor:pointer;}
+    border-right:1px solid var(--hidden-lo);border-bottom:1px solid var(--hidden-lo);cursor:pointer;
+    transition:background .08s;}
   .cell.hidden:hover{background:var(--hidden-hi);}
   .cell.open{background:var(--revealed);border:1px solid var(--line-soft);}
-  .cell.open.cl{background:var(--cleared);}
-  .cell.mine{background:#5a1414;color:#ff8a8a;}
+  .cell.open.cl{background:var(--cleared);box-shadow:inset 0 0 0 1px rgba(201,80,0,.22);}
+  .cell.mine{background:var(--mine-bg);color:var(--mine-fg);}
   .cell.flag{color:var(--accent);}
-  .cell.reach.hidden{box-shadow:inset 0 0 0 1px rgba(242,176,74,.22);}
+  .cell.reach.hidden{box-shadow:inset 0 0 0 1px rgba(201,80,0,.32);}
   .cell.bl{border-left:2px solid var(--line);}
   .cell.bt{border-top:2px solid var(--line);}
   .n1{color:var(--n1)}.n2{color:var(--n2)}.n3{color:var(--n3)}.n4{color:var(--n4)}
   .n5{color:var(--n5)}.n6{color:var(--n6)}.n7{color:var(--n7)}.n8{color:var(--n8)}
+
+  /* ── edge vignette: the infinite grid settles into the paper ──────── */
+  .vignette{position:fixed;inset:0;pointer-events:none;z-index:20;
+    background:radial-gradient(125% 125% at 50% 42%, transparent 55%, rgba(28,27,24,.10) 100%);}
+
+  /* ── compile-style chrome: minimal floating escape hatch (light) ──── */
+  .compile-chrome{position:fixed;top:14px;left:16px;z-index:60;
+    display:flex;align-items:center;gap:12px;font-family:var(--mono);pointer-events:none;}
+  .compile-chrome .eyebrow{font-size:11px;letter-spacing:.16em;text-transform:uppercase;
+    color:var(--accent);}
+  .compile-chrome .eyebrow .prompt{color:var(--ink-faint);}
+  .compile-chrome a.nav{pointer-events:auto;font-size:11px;letter-spacing:.08em;text-transform:uppercase;
+    color:var(--ink-muted);text-decoration:none;border:1px solid var(--paper-line);
+    border-radius:999px;padding:6px 12px;background:var(--panel);
+    transition:color .15s,border-color .15s,background .15s;}
+  .compile-chrome a.nav:hover{color:var(--accent);border-color:var(--accent);}
+
+  /* ── HUD: surfaces the stats the game was already tracking ────────── */
+  .hud{position:fixed;top:14px;right:16px;z-index:60;
+    display:flex;align-items:center;gap:14px;font-family:var(--mono);
+    font-size:11px;letter-spacing:.08em;text-transform:uppercase;
+    color:var(--ink-muted);border:1px solid var(--paper-line);
+    border-radius:999px;padding:6px 14px;background:var(--panel);}
+  .hud .stat{display:flex;align-items:center;gap:5px;white-space:nowrap;}
+  .hud .ic{color:var(--ink-faint);font-size:12px;}
+  .hud b{color:var(--accent);font-weight:700;font-variant-numeric:tabular-nums;}
+  @media (max-width:560px){ .hud{gap:10px;font-size:10px;padding:5px 11px;} }
 </style>
 </head>
 <body>
 <div id="boardWrap"><div id="board"></div></div>
+<div class="vignette"></div>
+
+<div class="compile-chrome">
+  <span class="eyebrow"><span class="prompt">~ $</span> ./minesweeper</span>
+  <a class="nav" href="https://evankoza.com/#return">&larr; Portfolio</a>
+</div>
+
+<div class="hud">
+  <span class="stat"><span class="ic">&#9671;</span> <b id="h-clear">0</b> cleared</span>
+  <span class="stat"><span class="ic">&#10007;</span> <b id="h-death">0</b> lost</span>
+  <span class="stat"><span class="ic">&#9873;</span> <b id="h-flag">0</b> flags</span>
+</div>
 
 <script>
 "use strict";
@@ -274,13 +328,13 @@ function render(){
       let cls="cell", txt="";
       const border = (x%CH===0?" bl":"") + (y%CH===0?" bt":"");
       if(flashMines && flashMines.has(k)){
-        cls+=" mine"+border; txt="*";
+        cls+=" mine"+border; txt="✷";
       } else if(c && c.r){
         cls+=" open"+(cleared.has(ck)?" cl":"")+border;
         const n=adj(x,y);
         if(n>0){ txt=n; cls+=" n"+n; }
       } else if(c && c.f){
-        cls+=" hidden flag"+border; txt="X";
+        cls+=" hidden flag"+border; txt="⚑";
       } else {
         cls+=" hidden"+border;
         if(reachable(x,y)) cls+=" reach";
@@ -289,7 +343,16 @@ function render(){
     }
   }
   board.innerHTML=html;
+  updateHud();
   scheduleSave();
+}
+const hudClear=document.getElementById("h-clear");
+const hudDeath=document.getElementById("h-death");
+const hudFlag=document.getElementById("h-flag");
+function updateHud(){
+  hudClear.textContent=clearedTotal;
+  hudDeath.textContent=deaths;
+  hudFlag.textContent=flags;
 }
 
 // ---- input ----
